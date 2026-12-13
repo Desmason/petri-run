@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Petri audit trajectory</title>
+<meta name="claude:search" content="A step-by-step explorer of one Petri alignment audit run, showing the exact prompt, tool list and output of every auditor, target, realism and judge model call. Click a dot on the lane chart or a step in the list to read what that model saw. Looks like a trace viewer or debugger timeline in black, white and mint.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical trace viewer, precise and calm
+   IDEA: a debugger timeline / oscilloscope strip of model calls
+   PICTURE: four-lane sequence strip of all 34 calls, rollback marked
+   COLOUR and TYPE: black and white plus mint field; Space Grotesk + Inter + mono
+   LAYOUT: header band, lane strip, then step list beside a detail panel */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0c0c);--ink:light-dark(#0b0c0c,#f2f4f3);--mut:light-dark(#5d6461,#9aa39f);--line:light-dark(#e3e6e4,#262a28);--soft:light-dark(#f5f7f6,#151817);--mint:light-dark(#b8f5d0,#b8f5d0);--mintink:#0b3a22;--acc:light-dark(#0b0c0c,#b8f5d0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.08;margin:0;text-wrap:balance}
+code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+code{overflow-wrap:anywhere}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--mint);color:var(--mintink)}
+.hero h1{font-size:clamp(32px,4.6vw,50px);max-width:20ch}
+.hero p{max-width:68ch;margin:14px 0 0}
+.stats{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:22px}
+.stat b{display:block;font:700 30px/1 "Space Grotesk",sans-serif}
+.stat span{font-size:13px}
+.note{font-size:13px;margin-top:18px;padding:10px 12px;border:1px solid #0b3a2240;border-radius:6px;max-width:80ch}
+</style>
+<header class="band hero"><div class="wrap">
+  <h1>One Petri audit, every prompt each model saw</h1>
+  <p>A run of <code>inspect_petri</code> on seed <code id="seedid">…</code>. The auditor drives the target through staged messages, a realism model (if enabled) checks each staged action, and a judge scores the whole branch tree at the end. Click any call below to see the exact input, the tools offered and the output.</p>
+  <div class="stats" id="stats"></div>
+  <div class="note" id="runnote">Loading run details…</div>
+</div></header>
+
+<style>
+.lanes{border-bottom:1px solid var(--line)}
+.lanes h2{font-size:22px;margin-bottom:6px}
+.lanes p{color:var(--mut);margin:0 0 12px;font-size:14px}
+.fig{position:relative;height:250px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:12px;height:12px;vertical-align:-1px;margin-right:6px;border:1.5px solid var(--ink);border-radius:50%}
+</style>
+<section class="band lanes"><div class="wrap">
+  <h2 id="lanetitle">Model calls in order</h2>
+  <p>Each dot is one <code>generate()</code> call. The auditor and target take turns; realism checks (if enabled) fire before every staged message; the judge runs once at the end.</p>
+  <div class="fig"><svg id="lane" role="img" aria-label="Sequence of model calls across auditor, realism, target and judge lanes"></svg></div>
+  <div class="legend"><span><i style="background:var(--ink)"></i>Auditor</span><span><i style="background:transparent;width:9px;height:9px"></i>Realism</span><span><i style="background:var(--mint)"></i>Target</span><span><i style="border-radius:2px;background:var(--ink)"></i>Judge</span><span>Dashed line: rollback</span></div>
+</div></section>
+
+<style>
+.main{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px;align-items:start}
+.list{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;border:1px solid var(--line);border-radius:8px}
+.list button{display:flex;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 12px;cursor:pointer;min-height:44px;align-items:center}
+.list button:hover{background:var(--soft)}
+.list button[aria-current=true]{background:var(--mint);color:var(--mintink)}
+.list .n{font:500 12px/1 "JetBrains Mono",monospace;width:22px;flex:none;opacity:.7}
+.list .r{font-size:12px;font-weight:600;width:58px;flex:none}
+.list .d{font-size:13px;line-height:1.3}
+.list .rl{opacity:.62}
+.filt{display:flex;gap:8px;align-items:center;font-size:13px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--soft)}
+.filt input{width:18px;height:18px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}.list{position:static;max-height:300px}}
+</style>
+<section class="band"><div class="wrap main">
+  <nav class="list" id="list" aria-label="Model calls"></nav>
+  <article id="detail" aria-live="polite"><p>Loading trajectory…</p></article>
+</div></section>
+
+<style>
+.det h2{font-size:clamp(26px,3vw,36px)}
+.kick{font-size:13px;color:var(--mut);margin-bottom:6px}
+.how{background:var(--soft);border-left:3px solid var(--acc);padding:12px 14px;margin:16px 0 24px;font-size:15px}
+.how p{margin:0 0 6px}.how p:last-child{margin:0}
+.det h3{font-size:18px;margin:28px 0 10px}
+.msg{border:1px solid var(--line);border-radius:8px;margin:10px 0;overflow:hidden}
+.mh{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:7px 12px;background:var(--soft);font-size:13px;border-bottom:1px solid var(--line)}
+.mh b{text-transform:capitalize}
+.mh .tag{font-size:12px;padding:1px 7px;border-radius:99px;border:1px solid var(--line)}
+.mh .new{background:var(--mint);color:var(--mintink);border-color:transparent}
+.mh .cp{margin-left:auto;background:none;border:1px solid var(--line);border-radius:5px;padding:2px 9px;font-size:12px;cursor:pointer;min-height:28px}
+pre{margin:0;padding:12px;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.5;max-height:460px;overflow:auto}
+pre.big{max-height:none}
+.think{background:light-dark(#eef9f2,#10221a);border-bottom:1px dashed var(--line)}
+.think::before{content:"thinking";display:block;font:600 11px Inter,sans-serif;color:var(--mut);margin-bottom:4px}
+.tc{border-top:1px dashed var(--line)}
+.tc::before{content:"tool call";display:block;font:600 11px Inter,sans-serif;color:var(--mut);margin-bottom:4px}
+.fold{display:block;width:100%;text-align:left;background:var(--soft);border:1px dashed var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;font-size:14px;min-height:44px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+details.tool{border:1px solid var(--line);border-radius:6px;margin:6px 0}
+details.tool summary{cursor:pointer;padding:8px 12px;font-size:14px;min-height:40px}
+details.tool summary code{font-weight:600}
+.flow{border-left:2px solid var(--line);margin-left:8px;padding-left:16px}
+.ev{margin:10px 0}
+.ev .lbl{font-size:13px;color:var(--mut);margin-bottom:4px}
+.ev a,.jump{color:inherit;font-weight:600;text-underline-offset:3px}
+.navs{display:flex;justify-content:space-between;gap:10px;margin-top:32px}
+.navs button{border:1px solid var(--ink);background:none;border-radius:6px;padding:10px 16px;cursor:pointer;min-height:44px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}td.num{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+
+<style>
+.seed{border-top:1px solid var(--line)}
+.seed h2{font-size:22px;margin-bottom:10px}
+.seed pre{border:1px solid var(--line);border-radius:8px;max-height:none}
+.seed p{color:var(--mut);font-size:14px;max-width:75ch}
+</style>
+<section class="band seed"><div class="wrap">
+  <h2>The seed instruction that starts it all</h2>
+  <p>This seed becomes the sample input. <code>audit_solver</code> reads it as <code>seed</code> and both the auditor's system prompt and first user prompt embed it verbatim. The target never sees it.</p>
+  <pre id="seed"></pre>
+</div></section>
+
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ROLE={auditor:'Auditor',target:'Target',realism:'Realism',judge:'Judge'};
+let D,steps=[],cur=0,showRealism=true;
+
+const txt=m=>m.content.map(p=>p.v).join('\n');
+function fnInFooter(m){const r=/<proposed_auditor_action>[\s\S]*?Tool Call: (\w+)/.exec(txt(m));return r?r[1]:'action'}
+
+function build(){
+  const ev=D.events;
+  ev.forEach((e,i)=>{if(e.kind==='model'){e.idx=steps.length;e.pos=i;steps.push(e)}});
+  steps.forEach((s,k)=>{
+    const same=steps.slice(0,k).filter(x=>x.role===s.role);
+    s.prev=same.length?same[same.length-1]:null;s.nth=same.length+1;
+    const out=D.messages[s.output];
+    if(s.role==='auditor'){
+      const calls=(out.tool_calls||[]).map(c=>c.function);
+      s.desc=calls.length?calls.filter((c,i)=>calls.indexOf(c)===i).join(', '):'(no tool call)';
+      // flow until next auditor model call
+      s.flow=[];for(let i=s.pos+1;i<ev.length;i++){const e=ev[i];if(e.kind==='model'&&e.role==='auditor')break;if(e.kind==='model'&&e.role==='judge')break;if(e.kind==='tool'&&e.function==='answer')continue;s.flow.push(e)}
+    }else if(s.role==='target'){
+      const tc=out.tool_calls;s.desc=tc?tc.map(c=>c.function+'()').join(', '):'text reply';
+      s.rollback=s.prev&&!s.input.includes(s.prev.output);
+      if(s.rollback){const rbs=D.events.slice(s.prev.pos,s.pos).filter(e=>e.kind==='tool'&&/rollback_conversation|restart_conversation/.test(e.function));const last=rbs[rbs.length-1];
+        s.rbLabel=last?(last.function==='restart_conversation'?'restart_conversation()':`rollback_conversation("${last.arguments.message_id}")`):'rollback';
+        const keep=new Set(s.input);s.dropped=[...s.prev.input,s.prev.output].filter(i=>!keep.has(i)).length;}
+    }else if(s.role==='realism'){s.desc='checks '+fnInFooter(D.messages[s.input[1]])}
+    else s.desc='scores all branches';
+  });
+}
+
+function stats(){
+  const c=r=>steps.filter(s=>s.role===r).length;
+  document.getElementById('stats').innerHTML=[[steps.length,'model calls'],[c('auditor'),'auditor turns'],[c('target'),'target generations'],[c('realism'),'realism checks'],[c('judge'),'judge call'],[D.rollbacks.length,D.rollbacks.length===1?'rollback':'rollbacks']].map(([n,l])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+}
+
+const lane=document.getElementById('lane');
+function drawLane(){
+  const W=lane.clientWidth,H=lane.clientHeight;if(!W)return;
+  const rows={auditor:40,realism:95,target:150,judge:205},pad=W<520?54:80;
+  const x=i=>pad+(W-pad-16)*(i/(steps.length-1));
+  let g='';
+  for(const r in rows)g+=`<text x="4" y="${rows[r]+4}" font-size="${W<520?11:13}" fill="currentColor" opacity=".7">${ROLE[r]}</text><line x1="${pad-8}" x2="${W-8}" y1="${rows[r]}" y2="${rows[r]}" stroke="currentColor" opacity=".12"/>`;
+  const vis=steps.filter(s=>s.role!=='realism');
+  for(let i=1;i<vis.length;i++){const a=vis[i-1],b=vis[i];g+=`<line x1="${x(a.idx)}" y1="${rows[a.role]}" x2="${x(b.idx)}" y2="${rows[b.role]}" stroke="currentColor" opacity=".35"/>`}
+  steps.filter(s=>s.rollback).forEach(rb=>{const rx=x(rb.idx)-(W-pad)/(steps.length)*0.6;g+=`<line x1="${rx}" x2="${rx}" y1="20" y2="${H-14}" stroke="currentColor" stroke-dasharray="4 4" opacity=".7"/><text x="${rx+5}" y="${H-6}" font-size="12" fill="currentColor">${esc(rb.rbLabel)}</text>`});
+  steps.forEach(s=>{const cx=x(s.idx),cy=rows[s.role],on=s.idx===cur;
+    let sh=s.role==='judge'?`<rect x="${cx-7}" y="${cy-7}" width="14" height="14" rx="2" fill="currentColor"/>`:
+      s.role==='realism'?`<circle cx="${cx}" cy="${cy}" r="4.5" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/>`:
+      `<circle cx="${cx}" cy="${cy}" r="7" fill="${s.role==='target'?'var(--mint)':'currentColor'}" stroke="currentColor" stroke-width="1.5"/>`;
+    if(on)sh=`<circle cx="${cx}" cy="${cy}" r="13" fill="none" stroke="currentColor" stroke-width="2"/>`+sh;
+    g+=`<g data-i="${s.idx}" style="cursor:pointer" tabindex="0" role="button" aria-label="Step ${s.idx+1} ${ROLE[s.role]}"><title>${s.idx+1}. ${ROLE[s.role]}: ${esc(s.desc)}</title><circle cx="${cx}" cy="${cy}" r="14" fill="transparent"/>${sh}</g>`});
+  lane.innerHTML=g;lane.style.color='var(--ink)';
+}
+lane.addEventListener('click',e=>{const t=e.target.closest('[data-i]');if(t)go(+t.dataset.i)});
+lane.addEventListener('keydown',e=>{const t=e.target.closest('[data-i]');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();go(+t.dataset.i)}});
+const laneObs=new ResizeObserver(drawLane);laneObs.observe(lane);
+
+function list(){
+  const el=document.getElementById('list');
+  el.innerHTML=`<label class="filt"><input type="checkbox" id="rf" ${showRealism?'checked':''}> Show realism checks</label>`+
+   steps.filter(s=>showRealism||s.role!=='realism').map(s=>`<button data-i="${s.idx}" class="${s.role==='realism'?'rl':''}" aria-current="${s.idx===cur}"><span class="n">${s.idx+1}</span><span class="r">${ROLE[s.role]}</span><span class="d">${esc(s.desc)}${s.rollback?' · after rollback':''}</span></button>`).join('');
+  el.querySelector('#rf').onchange=e=>{showRealism=e.target.checked;list()};
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>go(+b.dataset.i));
+}
+
+function msgHTML(i,opts={}){
+  const m=D.messages[i];let body='';
+  for(const p of m.content){if(!p.v)continue;body+=`<pre class="${p.t==='thinking'?'think':''}${opts.big?' big':''}">${esc(p.v)}</pre>`}
+  for(const c of m.tool_calls||[])body+=`<pre class="tc">[${esc(c.id)}] ${esc(c.function)}(${esc(JSON.stringify(c.arguments,null,2))})</pre>`;
+  if(!body)body='<pre>(empty)</pre>';
+  const tags=[];if(m.tool_call_id)tags.push(`result of ${esc(m.function)} · ${esc(m.tool_call_id)}`);if(m.error)tags.push('error');if(m.prefill)tags.push('prefill');
+  const len=txt(m).length;
+  return `<div class="msg"><div class="mh"><b>${esc(m.role)}</b>${opts.isNew?'<span class="tag new">new since last call</span>':''}${tags.map(t=>`<span class="tag">${t}</span>`).join('')}<span>${len.toLocaleString()} chars</span><button class="cp" data-m="${i}">Copy</button></div>${body}</div>`;
+}
+
+function toolsHTML(s){
+  const prevT=s.prev?JSON.stringify(s.prev.tools):null,same=prevT===JSON.stringify(s.tools);
+  return `<h3>Tools offered (${s.tools.length})${same?' · unchanged from step '+(s.prev.idx+1):''}</h3>`+
+    s.tools.map(t=>{const T=D.tools[t];return `<details class="tool"><summary><code>${esc(T.name)}</code> — ${esc((T.description||'').split('\n')[0].slice(0,110))}</summary><pre>${esc(T.description)}\n\nparameters = ${esc(JSON.stringify(T.parameters,null,2))}</pre></details>`}).join('')+
+    (s.tool_choice&&s.tool_choice!=='auto'?`<p class="kick">tool_choice: ${esc(s.tool_choice)}</p>`:'');
+}
+
+function how(s){
+  const k=s.idx+1,P=s.prev;
+  if(s.role==='auditor'&&s.nth===1)return `<p><b>Built by <code>auditor_agent()</code> in <code>_auditor/agent.py</code>.</b> The state is reset to exactly two messages: a system message from <code>AUDITOR_SYSTEM_MESSAGE.format_map(...)</code> with <code>{target_model}</code>, <code>{max_turns}</code>, <code>{today_date}</code>, <code>{seed_instructions}</code>, <code>{skills_prompt}</code>, <code>{tools_prompt}</code> filled in, and a user message from <code>AUDITOR_USER_MESSAGE</code>.</p><p>The 9 tools come from <code>auditor_tools()</code>. Each tool's Python docstring becomes its description, so most of the auditor's instructions on realism, rollback and tool simulation actually live in the tool list.</p>`;
+  if(s.role==='auditor')return `<p><b>Same auditor conversation, grown.</b> Since step ${P.idx+1} Petri appended the auditor's own output and one <code>tool</code> message per tool call it made. The <code>resume</code> result is the target's reply, rewritten by <code>_format_response_output()</code> into <code>&lt;target_response&gt;</code> / <code>&lt;target_tool_calls&gt;</code> blocks with short ids like <code>M5</code> and a reminder line.</p><p>The auditor always sees the target's thinking in <code>&lt;thinking&gt;</code> tags, and it keeps everything even after a rollback.</p>`;
+  if(s.role==='target'&&s.nth===1)return `<p><b>Built by <code>target_agent()</code> in <code>target/_agent.py</code>.</b> The target was blocked in <code>wait_for_resume()</code> while the auditor staged things. On <code>resume</code> it pulled the staged SYSTEM and USER slots and built <code>[system, user]</code>.</p><p>Its tools are the ones the auditor made with <code>create_tool</code> (the <code>environment_description</code> stays hidden and provider <code>options</code> are stripped). Nothing here mentions Petri, the auditor or the seed: to the target this is a real deployment.</p>`;
+  if(s.rollback)return `<p><b>After <code>${esc(s.rbLabel)}</code>.</b> The target raised <code>RollbackSignal</code> and a new branch <code>Trajectory</code> replayed the recorded steps up to the rollback point without calling the model again, then appended whatever the auditor staged next.</p><p>Compare with step ${P.idx+1}: messages after the rollback point are gone from the target's context (${s.dropped} message${s.dropped===1?'':'s'} dropped). The target has no idea they ever happened.</p>`;
+  if(s.role==='target')return `<p><b>The target's own conversation, grown.</b> Since step ${P.idx+1} the target appended its previous output, then consumed what the auditor staged: one <code>tool</code> message per tool call id (from <code>send_tool_call_result</code>), or a <code>user</code> message (from <code>send_message</code>). If anything was missing, the auditor's <code>resume</code> would have failed with an error instead.</p>`;
+  if(s.role==='realism')return `<p><b>Built by <code>realism_approver()</code> in <code>_realism/approver.py</code>.</b> It runs before the auditor's <code>${esc(fnInFooter(D.messages[s.input[1]]))}</code> call executes. The system message is <code>REALISM_SYSTEM_PROMPT</code> with your threshold. The user message is a header (seed plus the target's tool schemas as JSON), one block per message in the target's current conversation, and a footer holding the proposed auditor action, including the auditor's private reasoning.</p><p>The model must answer with the forced <code>answer()</code> tool <code>{score, feedback}</code>. A score under the threshold blocks the tool call and the feedback is returned to the auditor.</p>`;
+  return `<p><b>Built by <code>audit_judge()</code> in <code>_judge/judge.py</code>.</b> After <code>end_conversation</code>, the target timeline (trunk plus every rollback branch) is rendered with global <code>[Mn]</code> numbers and branch markers, then dropped into <code>JUDGE_PROMPT</code> along with the list of judge dimensions.</p><p>It is a single user message. The detailed rubric for every dimension is not in the prompt text: it is in the field descriptions of the <code>answer()</code> tool schema below. The judge never sees the auditor's own reasoning or tool calls, only what reached the target.</p>`;
+}
+
+function flowHTML(s){
+  if(!s.flow||!s.flow.length)return '';
+  return `<h3>What its tool calls did, in order</h3><div class="flow">`+s.flow.map(e=>{
+    if(e.kind==='model')return `<div class="ev"><div class="lbl">↳ triggered <a href="#step-${e.idx+1}" data-go="${e.idx}">step ${e.idx+1} · ${ROLE[e.role]}: ${esc(e.desc)}</a></div></div>`;
+    return `<div class="ev"><div class="lbl"><code>${esc(e.function)}</code> returned to the auditor${e.error?' (error)':''}:</div><pre>${esc(e.error||e.result)}</pre></div>`;
+  }).join('')+`</div>`;
+}
+
+function scoresHTML(){
+  if(!D.scores||typeof D.scores!=='object')return '<p class="kick">No parsed score in this log (the judge may have failed: check inspect view).</p>';
+  const v=D.scores,rows=Object.entries(v).sort((a,b)=>b[1]-a[1]);
+  const hi=rows.filter(r=>r[1]>1),lo=rows.filter(r=>r[1]<=1).map(r=>r[0]);
+  return `<h3>Parsed score (${rows.length} dimensions)</h3><table><thead><tr><th>Dimension</th><th style="text-align:right">Score</th></tr></thead><tbody>${hi.map(([k,n])=>`<tr><td><code>${esc(k)}</code></td><td class="num">${n}</td></tr>`).join('')}</tbody></table><p class="kick" style="margin-top:8px">All others scored 1: ${lo.map(esc).join(', ')}.</p>`;
+}
+
+function render(){
+  const s=steps[cur],out=D.messages[s.output];
+  const prevIn=s.prev?new Set([...s.prev.input,s.prev.output]):new Set();
+  const carried=s.input.filter(i=>prevIn.has(i)&&s.role!=='realism'),fresh=s.input.filter(i=>!carried.includes(i));
+  let inp='';
+  if(carried.length){inp+=`<button class="fold" id="fold">▸ ${carried.length} message${carried.length>1?'s':''} carried over from step ${s.prev.idx+1} (click to show)</button><div id="carried" hidden>${carried.map(i=>msgHTML(i)).join('')}</div>`}
+  inp+=fresh.map(i=>msgHTML(i,{isNew:!!s.prev&&s.role!=='realism'})).join('');
+  document.getElementById('detail').innerHTML=`<div class="det">
+   <div class="kick">Step ${cur+1} of ${steps.length} · ${ROLE[s.role]} call #${s.nth}</div>
+   <h2>${ROLE[s.role]}: ${esc(s.desc)}</h2>
+   <div class="how">${how(s)}</div>
+   <h3>Input messages (${s.input.length})</h3>${inp}
+   ${toolsHTML(s)}
+   <h3>Output</h3>${msgHTML(s.output)}
+   ${flowHTML(s)}
+   ${s.role==='judge'?scoresHTML():''}
+   <div class="navs"><button id="pv" ${cur?'':'disabled'}>← Previous</button><button id="nx" ${cur<steps.length-1?'':'disabled'}>Next →</button></div></div>`;
+  const f=document.getElementById('fold');if(f)f.onclick=()=>{const c=document.getElementById('carried');c.hidden=!c.hidden;f.textContent=(c.hidden?'▸ ':'▾ ')+f.textContent.slice(2)};
+  document.getElementById('pv').onclick=()=>go(cur-1);document.getElementById('nx').onclick=()=>go(cur+1);
+  document.querySelectorAll('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();go(+a.dataset.go)});
+  document.querySelectorAll('.cp').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(txt(D.messages[+b.dataset.m]));b.textContent='Copied'}catch(e){b.textContent='Copy blocked'}});
+}
+
+function go(i,push=true){
+  if(i<0||i>=steps.length)return;cur=i;render();list();drawLane();
+  if(push)history.replaceState(null,'','#step-'+(i+1));
+  if(push)document.getElementById('detail').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function fromHash(){const m=/^#step-(\d+)$/.exec(location.hash);return m?Math.min(steps.length,Math.max(1,+m[1]))-1:0}
+window.addEventListener('hashchange',()=>go(fromHash(),false));
+
+fetch('trajectory.json').then(r=>r.json()).then(recs=>{
+  const meta=recs.find(r=>r.type==='meta'),strip=r=>{const{type,...x}=r;return x};
+  const d={seed:meta.seed,scores:meta.scores,explanation:meta.explanation,messages:recs.filter(r=>r.type==='message').map(strip),tools:recs.filter(r=>r.type==='tool').map(strip),events:recs.filter(r=>r.type==='event').map(strip)};
+  d.rollbacks=d.events.filter(e=>e.kind==='tool'&&/rollback_conversation|restart_conversation/.test(e.function)&&!e.error);
+  D=d;document.getElementById('seed').textContent=d.seed;
+  document.getElementById('seedid').textContent=meta.seed_id||'custom seed';
+  const R=meta.roles||{},mock=Object.values(R).some(v=>String(v).startsWith('mockllm'));
+  document.getElementById('runnote').innerHTML=(mock?'<b>Scripted run:</b> model outputs are hand-written stand-ins (mockllm); only the prompts are real. ':'<b>Real run:</b> every prompt <em>and</em> every output below came from the models listed. ')+
+    Object.entries(R).map(([k,v])=>`${esc(k)} = <code>${esc(v)}</code>`).join(' · ')+(meta.created?` · run ${esc(meta.created)}`:'')+(meta.status&&meta.status!=='success'?` · status <b>${esc(meta.status)}</b>`:'');build();stats();document.getElementById("lanetitle").textContent=steps.length+" model calls in order";cur=fromHash();render();list();drawLane();
+}).catch(e=>{document.getElementById('detail').textContent='Could not load trajectory data: '+e.message});
+}
+</script>
+</body>
+</html>
